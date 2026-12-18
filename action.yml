@@ -1,0 +1,67 @@
+name: S3Guard Bucket Security Gate
+author: Borea
+description: "Audit S3 bucket policies, Terraform, and CloudFormation in CI for public buckets and TLS gaps."
+branding: { icon: database, color: orange }
+inputs:
+  policy:
+    description: Path to an S3 bucket policy JSON file, or a combined S3Guard input file
+    default: bucket-policy.json
+  terraform:
+    description: Optional path to a Terraform file containing aws_s3_bucket resources
+    default: ''
+  cloudformation:
+    description: Optional path to a CloudFormation template containing AWS::S3::Bucket resources
+    default: ''
+  fail-on:
+    description: Minimum severity to fail (critical, high, medium, low, none)
+    default: high
+  format:
+    description: text, json, rewrite, markdown, sarif, github or annotations
+    default: github
+  output:
+    description: Optional path for the formatted report
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.3.13'
+    - shell: bash
+      env:
+        POLICY: ${{ inputs.policy }}
+        TERRAFORM: ${{ inputs.terraform }}
+        CLOUDFORMATION: ${{ inputs.cloudformation }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        FORMAT: ${{ inputs.format }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        set -eu
+        root="${GITHUB_WORKSPACE:-$PWD}"
+        policy_input="${POLICY:-${S3_POLICY:-${BUCKET_POLICY:-${POLICY_FILE:-bucket-policy.json}}}}"
+        tf_input="${TERRAFORM:-${TF_FILE:-${TERRAFORM_FILE:-}}}"
+        cfn_input="${CLOUDFORMATION:-${CFN_FILE:-${CLOUDFORMATION_FILE:-}}}"
+        fmt="${FORMAT:-${REPORT_FORMAT:-github}}"
+        threshold="${FAIL_ON:-high}"
+        case "$policy_input" in /*) policy_path="$policy_input" ;; *) policy_path="$root/$policy_input" ;; esac
+        tf_path=""
+        cfn_path=""
+        if [[ -n "$tf_input" ]]; then
+          case "$tf_input" in /*) tf_path="$tf_input" ;; *) tf_path="$root/$tf_input" ;; esac
+        fi
+        if [[ -n "$cfn_input" ]]; then
+          case "$cfn_input" in /*) cfn_path="$cfn_input" ;; *) cfn_path="$root/$cfn_input" ;; esac
+        fi
+        main_path="$policy_path"
+        if [[ ! -f "$main_path" ]]; then
+          if [[ -n "$tf_path" && -f "$tf_path" ]]; then main_path="$tf_path"; fi
+          if [[ -z "$tf_path" && -n "$cfn_path" && -f "$cfn_path" ]]; then main_path="$cfn_path"; fi
+        fi
+        args=(check --format "$fmt" --fail-on "$threshold")
+        if [[ -n "$tf_path" && -f "$tf_path" && "$tf_path" != "$main_path" ]]; then args+=(--terraform "$tf_path"); fi
+        if [[ -n "$cfn_path" && -f "$cfn_path" && "$cfn_path" != "$main_path" ]]; then args+=(--cloudformation "$cfn_path"); fi
+        if [[ -n "${OUTPUT:-}" ]]; then
+          case "$OUTPUT" in /*) args+=(-o "$OUTPUT") ;; *) args+=(-o "$root/$OUTPUT") ;; esac
+        fi
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then args+=(--summary "$GITHUB_STEP_SUMMARY"); fi
+        (cd "$GITHUB_ACTION_PATH" && bun --no-env-file "$GITHUB_ACTION_PATH/src/cli.ts" "${args[@]}" -- "$main_path")

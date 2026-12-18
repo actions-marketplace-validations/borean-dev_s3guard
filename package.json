@@ -1,0 +1,18 @@
+{
+  "name": "s3guard",
+  "version": "1.0.0",
+  "description": "Audit S3 bucket policies, Terraform, and CloudFormation in CI for public buckets and TLS gaps.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://s3guard.borean.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/borean-dev/s3guard.git"
+  },
+  "bin": {
+    "s3guard": "src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  }
+}
